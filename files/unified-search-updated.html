@@ -338,6 +338,12 @@
           <div class="ui-label">Medicine Claims</div>
           <div class="ui-hint" id="hint-med">Drop or click to upload CSV</div>
         </label>
+        <label class="upload-item" id="upload-ois">
+          <input type="file" accept=".csv,.xlsx" onchange="handleUpload(event,'OISClient')"/>
+          <div class="ui-icon">ðŸŸ </div>
+          <div class="ui-label">OIS Clients</div>
+          <div class="ui-hint" id="hint-ois">Drop or click to upload CSV</div>
+        </label>
       </div>
     </div>
 
@@ -347,7 +353,7 @@
         <span style="font-size:1.8rem">📦</span>
         <div class="eab-text">
           <h3>Export All Records — Consolidated</h3>
-          <p>Download one Excel file with all 4 systems as separate sheets.</p>
+          <p>Download one Excel file with all 5 systems as separate sheets.</p>
         </div>
       </div>
       <button class="btn-export-all" onclick="exportAll()">⬇ Export All as Excel</button>
@@ -545,7 +551,10 @@ function showSinglePerson(nameKey, preFiltered) {
         ${sysSet.filter(s => typeof s === "string").map(s=>`<span class="ptag ptag-${s.toLowerCase().replace(' ','')}">${s}: ${counts[s] || 0}</span>`).join("")}
       </div>
     </div>
-    <button class="btn-export-search" onclick="exportPersonRecords(window._currentPersonKey)">⬇ Export Records</button>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end">
+      <button class="btn-export-search" type="button" onclick="printPersonRecords()">Print</button>
+      <button class="btn-export-search" type="button" onclick="exportPersonRecords(window._currentPersonKey)">⬇ Export Records</button>
+    </div>
   </div>
   <div class="summary-bar">
     <div class="sum-card"><div class="sum-label">Total</div><div class="sum-count">${grp.length}</div></div>
@@ -622,6 +631,87 @@ function exportPersonRecords(nameKey) {
   XLSX.utils.book_append_sheet(wb, ws, "Records");
   XLSX.writeFile(wb, `${window._currentPersonName || "records"}_history.xlsx`);
   showToast("✅ Exported successfully!", "success");
+}
+
+function printPersonRecords() {
+  const recs = window._currentPersonRecords || [];
+  if (!recs.length) { showToast("No records to print.", "error"); return; }
+
+  const personName = window._currentPersonName || "Record";
+  const contact = recs.find(r => r.contact)?.contact || "";
+  const brgy = recs.find(r => r.brgy)?.brgy || "";
+  const rows = recs.map(r => `
+    <tr>
+      <td>${fmtDate(r.date)}</td>
+      <td>${escapeHtml(r.sys || "-")}</td>
+      <td>${escapeHtml(r.record || "-")}</td>
+      <td>${escapeHtml(r.detail || "-")}</td>
+      <td>${escapeHtml(r.brgy || "-")}</td>
+      <td>${escapeHtml(r.status || "-")}</td>
+      <td>${escapeHtml(r.notes || "-")}</td>
+    </tr>
+  `).join("");
+
+  const win = window.open("", "_blank", "width=1100,height=800");
+  if (!win) { showToast("Please allow pop-ups to print records.", "error"); return; }
+
+  win.document.write(`
+    <!DOCTYPE html>
+    <html>
+    <head>
+      <title>${escapeHtml(personName)} - Records</title>
+      <style>
+        body { font-family: Arial, sans-serif; margin: 24px; color: #1f2937; }
+        h1 { margin: 0 0 8px; font-size: 24px; }
+        .meta { margin-bottom: 18px; color: #4b5563; font-size: 14px; }
+        .meta div { margin: 2px 0; }
+        table { width: 100%; border-collapse: collapse; font-size: 12px; }
+        th, td { border: 1px solid #d1d5db; padding: 8px; text-align: left; vertical-align: top; }
+        th { background: #f3f4f6; }
+        .footer { margin-top: 14px; font-size: 12px; color: #6b7280; }
+        @media print {
+          body { margin: 12px; }
+        }
+      </style>
+    </head>
+    <body>
+      <h1>${escapeHtml(personName)}</h1>
+      <div class="meta">
+        <div><strong>Barangay:</strong> ${escapeHtml(brgy || "-")}</div>
+        <div><strong>Contact:</strong> ${escapeHtml(contact || "-")}</div>
+        <div><strong>Total Records:</strong> ${recs.length}</div>
+      </div>
+      <table>
+        <thead>
+          <tr>
+            <th>Date</th>
+            <th>System</th>
+            <th>Record / Item</th>
+            <th>Detail / Purpose</th>
+            <th>Barangay</th>
+            <th>Status</th>
+            <th>Notes</th>
+          </tr>
+        </thead>
+        <tbody>${rows}</tbody>
+      </table>
+      <div class="footer">Printed from OIS Portal</div>
+    </body>
+    </html>
+  `);
+  win.document.close();
+  win.focus();
+  setTimeout(() => win.print(), 250);
+}
+
+function escapeHtml(value) {
+  return String(value ?? "").replace(/[&<>"']/g, ch => ({
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    '"': "&quot;",
+    "'": "&#39;"
+  }[ch]));
 }
 
 // ========== ADMIN: RENDER STATS ==========
@@ -704,7 +794,8 @@ function exportAll() {
 function handleUpload(event, sys) {
   const file = event.target.files[0];
   if (!file) return;
-  const hint = document.getElementById("hint-" + sys.toLowerCase().replace(" ","").replace("bedridden","bed").replace("device","dev").replace("medicine","med").replace("cas","cas"));
+  const uploadKey = getUploadKey(sys);
+  const hint = document.getElementById("hint-" + uploadKey);
   hint.textContent = "Reading " + file.name + "…";
 
   const reader = new FileReader();
@@ -723,7 +814,7 @@ function handleUpload(event, sys) {
       // Replace records of that system
       DB = DB.filter(r => r.sys !== sys).concat(newRecs);
       hint.textContent = `✅ ${newRecs.length} records loaded`;
-      document.getElementById("upload-" + sys.toLowerCase().replace(" ","").replace("bedridden","bed").replace("device","dev").replace("medicine","med").replace("cas","cas")).classList.add("loaded");
+      document.getElementById("upload-" + uploadKey).classList.add("loaded");
       renderStats();
       updateCounts();
       showToast(`✅ ${sys}: ${newRecs.length} records updated!`, "success");
@@ -734,6 +825,16 @@ function handleUpload(event, sys) {
   };
   if (file.name.endsWith(".csv")) reader.readAsText(file);
   else reader.readAsBinaryString(file);
+}
+
+function getUploadKey(sys) {
+  return {
+    CAS: "cas",
+    Bedridden: "bed",
+    Device: "dev",
+    Medicine: "med",
+    OISClient: "ois"
+  }[sys] || sys.toLowerCase().replace(/\s+/g, "");
 }
 
 function parseCSV(text, sys) {
